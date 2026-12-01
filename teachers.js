@@ -545,7 +545,7 @@ let generalActivityPeriod='1';
 function openGeneralActivityManager(){
   const box=$('generalActivityManager');if(!box)return;
   box.outerHTML='<div id="generalActivityManager" class="box" style="margin:12px 0"><div class="eyebrow">ADMINISTRAR ACTIVIDADES · '+escapeHtml(generalTeacherSubject.toUpperCase())+'</div><h3 style="margin:4px 0 10px">Actividades y porcentajes</h3><div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap"><button class="secondary" onclick="closeGeneralActivityManager()">Cerrar administración</button></div><div id="generalAdminBody" style="margin-top:12px">Cargando...</div></div>';
-  $('generalAdminPeriod').value=generalActivityPeriod;loadGeneralActivityManager();
+  loadGeneralActivityManager();
 }
 function closeGeneralActivityManager(){
   const m=$('generalActivityManager');if(m)m.outerHTML='<div id="generalActivityManager" class="teacher-note" style="margin:12px 0;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Administración de actividades</b><br><span class="muted">Agrega, edita o activa/desactiva actividades sin entrar a Google Sheets.</span></span><button class="secondary" onclick="openGeneralActivityManager()">⚙️ Administrar actividades</button></div>';
@@ -717,12 +717,10 @@ function openBiologyActivityManager(){
     '<div class="eyebrow">ADMINISTRAR ACTIVIDADES · BIOLOGÍA</div>'+
     '<h3 style="margin:4px 0 10px">Actividades y porcentajes</h3>'+
     '<div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">'+
-      ''
       '<button class="secondary" onclick="closeBiologyActivityManager()">Cerrar administración</button>'+
     '</div>'+
     '<div id="bioAdminBody" style="margin-top:12px">Cargando...</div>'+
   '</div>';
-  $('bioAdminPeriod').value=biologyActivityPeriod;
   loadBiologyActivityManager();
 }
 
