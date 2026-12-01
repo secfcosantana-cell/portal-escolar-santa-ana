@@ -344,6 +344,7 @@ function renderPhysicsTeacher(){
     '<div class="box">'+
     '<div class="teacher-panel-actions">'+
     '<button class="back" onclick="teacherBackToGroups()">← Regresar a mis grupos</button>'+
+    '<button class="secondary" onclick="resetPhysicsGrades()">🗑️ Reiniciar calificaciones de este grupo</button>'+
     '<button class="primary" onclick="descargarTablaCalificacionesExcel(&quot;Física&quot;,&quot;2.º A&quot;)">📥 Descargar Excel</button>'+'<button class="secondary" onclick="descargarTablaCalificacionesPDF(&quot;Física&quot;,&quot;2.º A&quot;)">📄 Descargar PDF</button>'+
     '</div>'+
     '<div class="eyebrow">FÍSICA · 2.º A · DOCENTE</div>'+
@@ -627,6 +628,46 @@ function activityAdminPhysics(op,extra){
 /************************************************************
  * GUARDAR CALIFICACIÓN NUMÉRICA
  ************************************************************/
+
+async function resetPhysicsGrades(){
+  const asignacion=window.physicsCurrentAssignment;
+  const inputs=Array.from(document.querySelectorAll('.physics-grade-input'));
+  if(!asignacion||!inputs.length){alert('No hay calificaciones para reiniciar en este grupo.');return;}
+  if(!confirm('¿Deseas borrar TODAS las calificaciones de Física · 2.º A? Esta acción no se puede deshacer. Se conservarán alumnos, actividades y porcentajes.'))return;
+  const pending=inputs.filter(input=>String(input.value||'').trim()!=='');
+  if(!pending.length){alert('Este grupo ya no tiene calificaciones capturadas.');return;}
+  const buttons=Array.from(document.querySelectorAll('button[onclick="resetPhysicsGrades()"]'));
+  buttons.forEach(b=>{b.disabled=true;b.textContent='Borrando...';});
+  try{
+    for(const input of pending){
+      const u=PHYSICS_STUDENT_SCRIPT_URL+
+        '?action=save&pin='+encodeURIComponent(physicsTeacherPinSession)+
+        '&idAsignacion='+encodeURIComponent(physicsAssignmentId(asignacion))+
+        '&lista='+encodeURIComponent(input.dataset.lista||'')+
+        '&idActividad='+encodeURIComponent(input.dataset.actividad||'')+
+        '&materia='+encodeURIComponent('Física')+
+        '&grupo='+encodeURIComponent('2.º A')+
+        '&calificacion=&_='+Date.now();
+      await postPhysicsSave(u);
+      input.value='';
+    }
+    const u=PHYSICS_STUDENT_SCRIPT_URL+
+      '?action=all&pin='+encodeURIComponent(physicsTeacherPinSession)+
+      '&materia='+encodeURIComponent('Física')+
+      '&grupo='+encodeURIComponent('2.º A')+
+      '&_='+Date.now();
+    const fresh=await new Promise((resolve,reject)=>jsonpPhysics(u,d=>d&&d.ok?resolve(d):reject(new Error((d&&d.error)||'No se pudo verificar el reinicio.')),()=>reject(new Error('No se pudo verificar la hoja.'))));
+    const found=(fresh.asignaciones||[]).find(a=>String(a.idAsignacion||'')===physicsAssignmentId(asignacion));
+    if(found)window.physicsCurrentAssignment=found;
+    renderPhysicsTeacher();
+    alert('Las calificaciones de Física · 2.º A se reiniciaron correctamente.');
+  }catch(err){
+    alert('El reinicio se detuvo: '+(err.message||err)+'. Actualiza la tabla para revisar qué calificaciones se borraron.');
+    renderPhysicsTeacher();
+  }finally{
+    buttons.forEach(b=>{b.disabled=false;b.textContent='🗑️ Reiniciar calificaciones de este grupo';});
+  }
+}
 
 async function savePhysicsGrade(input){
 
