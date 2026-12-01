@@ -460,7 +460,8 @@ function loadPhysicsActivityManager(){
       body.innerHTML='<div class="msg">'+escapeHtml((d&&d.error)||'No se pudo cargar el catálogo.')+'</div>';
       return;
     }
-    window.physicsCurrentPeriod=String(d.periodoActual||d.PeriodoActual||'1').replace(/^Periodo\s*/i,'').trim();
+    window.physicsCurrentPeriod=String(d.periodoActual||d.PeriodoActual||'1').replace(/^Periodo\\s*/i,'').trim()||'1';
+    physicsActivityPeriod=window.physicsCurrentPeriod;
     renderPhysicsActivityManager(d.actividades||[]);
   },function(){
     body.innerHTML='<div class="msg">No se pudo conectar con Google Sheets.</div>';
@@ -509,10 +510,6 @@ function renderPhysicsActivityManager(all){
     Math.round(total*100)/100+'% · Disponible: '+Math.round(disponible*100)/100+'%'+
     (period===current?' · 🟢 ACTUAL':'')+' </div>';
 
-  if(period!==current){
-    html+='<div style="margin-top:8px"><button class="secondary" onclick="setPhysicsCurrentPeriod(\''+
-      period+'\')">Usar Periodo '+period+' como actual</button></div>';
-  }
 
   html+='<div style="overflow:auto;margin-top:10px"><table class="table"><thead><tr>'+
     '<th>ID</th><th>Actividad</th><th>%</th><th>Estado</th><th>Acciones</th>'+
