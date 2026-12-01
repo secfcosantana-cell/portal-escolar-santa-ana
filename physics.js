@@ -265,10 +265,11 @@ function loadPhysicsTeacherActivities(done){
     '?action=activityAdmin&op=list&pin='+encodeURIComponent(physicsTeacherPinSession||'2468')+
     '&materia='+encodeURIComponent('Física')+
     '&_='+Date.now();
+
   jsonpPhysics(u,function(d){
     if(d&&d.ok){
-      window.physicsCurrentPeriod=String(d.periodoActual||d.PeriodoActual||'1').replace(/^Periodo\\s*/i,'').trim()||'1';
-      physicsActivityPeriod=window.physicsCurrentPeriod;
+      window.physicsCurrentPeriod=String(d.periodoActual||d.PeriodoActual||'1')
+        .replace(/^Periodo\s*/i,'').trim()||'1';
       window.physicsActivityCatalog=(d.actividades||[]).map(physicsActivityRecord);
     }else{
       window.physicsActivityCatalog=[];
@@ -280,17 +281,146 @@ function loadPhysicsTeacherActivities(done){
   });
 }
 
-function physicsActivityRecord(a){
-  const rawActiva=a.activa ?? a.Activa ?? a.ACTIVO ?? a.Activo;
-  const activa=rawActiva===true || ['si','sí','true','1','activa','activo'].includes(String(rawActiva??'').trim().toLowerCase());
-  const rawPeriodo=a.periodo ?? a.Periodo ?? a.PERIODO ?? a.period;
-  let periodo=String(rawPeriodo??'1').trim().replace(/^periodo\\s*/i,'');
-  if(!periodo)periodo='1';
-  const rawPct=a.porcentaje ?? a.Porcentaje ?? a['Valor_%'] ?? a['Valor %'] ?? a.Valor ?? 0;
-  const pct=Number(String(rawPct??0).replace(',','.'));
-  const idActividad=String(a.idActividad??a.ID_Actividad??a['ID_Actividad']??a.ID??'').trim();
-  return {idActividad:idActividad,ID_Actividad:idActividad,actividad:String(a.actividad??a.Actividad??a.Nombre??a.nombre??'').trim(),porcentaje:isNaN(pct)?0:pct,periodo:periodo,activa:activa};
+function physicsAssignmentId(asignacion){
+  if(!asignacion)return '';
+  return String(
+    asignacion.idAsignacion ??
+    asignacion.ID_Asignacion ??
+    asignacion['ID_Asignacion'] ??
+    asignacion.ID_Asignación ??
+    asignacion['ID_Asignación'] ??
+    asignacion.id ??
+    asignacion.ID ??
+    ''
+  ).trim();
 }
+
+/************************************************************
+ * PANEL DOCENTE NUMÉRICO
+ ************************************************************/
+
+function renderPhysicsTeacher(){
+
+  const d=window.physicsTeacherData;
+
+  const asignacion=(d.asignaciones||[]).find(a=>
+    normalizarPhysicsTexto(a.materia)==='fisica' &&
+    normalizarPhysicsGrupo(a.grupo)==='2º a'
+  ) || (d.asignaciones||[])[0];
+
+  if(!asignacion){
+
+    document.getElementById('physicsBox').innerHTML=
+      '<div class="box msg">No se encontró la asignación de Física 2.º A.</div>';
+
+    return;
+  }
+
+  window.physicsCurrentAssignment=asignacion;
+
+  let actividades=(asignacion.actividades||[]).filter(a=>
+    normalizarPhysicsTexto(a.Activa??a.Activo??a.Estado??a.Estatus)!=='no' &&
+    normalizarPhysicsTexto(a.Activa??a.Activo??a.Estado??a.Estatus)!=='false' &&
+    normalizarPhysicsTexto(a.Activa??a.Activo??a.Estado??a.Estatus)!=='0'
+  );
+
+  /*
+   * El catálogo de Administración de actividades es la fuente de verdad
+   * para los porcentajes. No se deben usar porcentajes de respaldo,
+   * porque pueden no coincidir con los que el docente asignó.
+   */
+  if(!actividades.length && Array.isArray(window.physicsActivityCatalog)){
+    actividades=window.physicsActivityCatalog
+      .filter(a=>String(a.periodo||'1')===String(window.physicsCurrentPeriod||'1'))
+      .filter(a=>a.activa===true);
+  }
+
+  asignacion.actividades=actividades;
+
+  const alumnos=asignacion.alumnos||[];
+  const evaluaciones=asignacion.evaluaciones||[];
+
+  let html=
+    '<div class="box">'+
+    '<div class="teacher-panel-actions">'+
+    '<button class="back" onclick="teacherBackToGroups()">← Regresar a mis grupos</button>'+
+    '<button class="primary" onclick="descargarTablaCalificacionesExcel(&quot;Física&quot;,&quot;2.º A&quot;)">📥 Descargar Excel</button>'+'<button class="secondary" onclick="descargarTablaCalificacionesPDF(&quot;Física&quot;,&quot;2.º A&quot;)">📄 Descargar PDF</button>'+
+    '</div>'+
+    '<div class="eyebrow">FÍSICA · 2.º A · DOCENTE</div>'+
+    '<h2>Panel docente</h2>'+
+    '<p class="muted">Captura la calificación de cada actividad de 0 a 10. El porcentaje se calcula automáticamente según el valor de cada actividad.</p>'+
+    '<div class="teacher-note">'+
+      '<b>Ejemplo:</b> una calificación de 8 en una actividad con valor de 15% genera <b>12%</b> acumulado.'+
+    '</div>'+
+    '<div style="margin:12px 0"><button class="secondary" onclick="openPhysicsActivityManager()">⚙️ Administrar actividades</button></div>'+
+    '<div id="physicsActivityManager"></div>'+
+    '<div class="tableWrap">'+
+    '<table class="table physics-grade-table">'+
+    '<thead><tr>'+
+      '<th>Alumno</th>'+
+      actividades.map(a=>
+        '<th style="min-width:125px;white-space:normal">'+
+        '<span style="display:block;font-weight:700">'+escapeHtml(a.actividad||'Actividad sin nombre')+'</span>'+
+        '<span class="muted" style="display:block;font-size:11px">ID: '+escapeHtml(a.ID_Actividad||'')+' · '+physicsActivityWeight(a)+'%</span>'+
+        '</th>'
+      ).join('')+
+      '<th>Acumulado</th>'+
+    '</tr></thead><tbody>';
+
+  alumnos.forEach(st=>{
+
+    const lista=String(st.lista||'').trim();
+
+    let total=0;
+
+    html+='<tr>'+
+      '<td><span class="physics-list">'+escapeHtml(lista)+'.</span> <b>'+escapeHtml(st.nombre||'')+'</b></td>';
+
+    actividades.forEach(a=>{
+
+      const ev=evaluaciones.find(x=>
+        String(x.ID_Asignación||x.ID_Asignacion||'').trim()===physicsAssignmentId(asignacion) &&
+        normalizarPhysicsNumero(x['No. lista']||x.No_Lista)===normalizarPhysicsNumero(lista) &&
+        String(x.ID_Actividad||'').trim()===String(a.ID_Actividad||'').trim()
+      );
+
+      const raw=ev ? ev['Calificación'] : '';
+      const hasGrade=raw!==null && raw!==undefined && String(raw).trim()!=='';
+      const grade=hasGrade ? Number(raw) : '';
+
+      if(hasGrade && !isNaN(grade)){
+        total+=(grade/10)*physicsActivityWeight(a);
+      }
+
+      html+='<td class="physics-grade-cell">'+
+        '<input '+
+          'class="physics-grade-input" '+
+          'type="number" min="0" max="10" step="0.1" '+
+          'value="'+(hasGrade?escapeHtml(String(grade)):'')+'" '+
+          'data-lista="'+escapeHtml(lista)+'" '+
+          'data-actividad="'+escapeHtml(String(a.ID_Actividad||''))+'" '+
+          'onchange="savePhysicsGrade(this)" '+
+          'title="Calificación de 0 a 10">'+
+        '</td>';
+    });
+
+    total=Math.round(total*100)/100;
+
+    html+='<td class="total physics-total" id="physics-total-'+escapeHtml(lista)+'">'+
+      total+'%</td></tr>';
+  });
+
+  html+='</tbody></table></div>'+
+
+    '<p class="muted physics-help">Los cambios se guardan directamente en Google Sheets. Los alumnos solo pueden consultar sus resultados.</p>'+
+    '</div>';
+
+  document.getElementById('physicsBox').innerHTML=html;
+}
+
+
+
+let physicsActivityPeriod='1';
 
 function physicsAdminShell(){
   return '<div id="physicsActivityManager" class="box" style="margin:12px 0">'+
@@ -328,7 +458,7 @@ function loadPhysicsActivityManager(){
       body.innerHTML='<div class="msg">'+escapeHtml((d&&d.error)||'No se pudo cargar el catálogo.')+'</div>';
       return;
     }
-    window.physicsCurrentPeriod=String(d.periodoActual||d.PeriodoActual||'1').replace(/^Periodo\\s*/i,'').trim()||'1';
+    window.physicsCurrentPeriod=String(d.periodoActual||d.PeriodoActual||'1').replace(/^Periodo\s*/i,'').trim()||'1';
     physicsActivityPeriod=window.physicsCurrentPeriod;
     renderPhysicsActivityManager(d.actividades||[]);
   },function(){
@@ -336,31 +466,108 @@ function loadPhysicsActivityManager(){
   });
 }
 
+function physicsActivityRecord(a){
+  const rawActiva=a.activa ?? a.Activa ?? a.ACTIVO ?? a.Activo;
+  const activa=rawActiva===true || ['si','sí','true','1','activa','activo'].includes(String(rawActiva??'').trim().toLowerCase());
+  const rawPeriodo=a.periodo ?? a.Periodo ?? a.PERIODO ?? a.period;
+  let periodo=String(rawPeriodo??'1').trim().replace(/^periodo\s*/i,'');
+  if(!periodo)periodo='1';
+  const rawPct=a.porcentaje ?? a.Porcentaje ?? a['Valor_%'] ?? a['Valor %'] ?? a.Valor ?? 0;
+  const pct=Number(String(rawPct??0).replace(',','.'));
+  const idActividad =
+    String(
+      a.idActividad ??
+      a.ID_Actividad ??
+      a['ID_Actividad'] ??
+      a.ID ??
+      ''
+    ).trim();
+
+  return {
+    idActividad:idActividad,
+    ID_Actividad:idActividad,
+    actividad:String(a.actividad ?? a.Actividad ?? a.Nombre ?? a.nombre ?? '').trim(),
+    porcentaje:isNaN(pct)?0:pct,
+    periodo:periodo,
+    activa:activa
+  };
+}
+
 function renderPhysicsActivityManager(all){
   const body=document.getElementById('physicsAdminBody');
   if(!body)return;
+
   const period=String(physicsActivityPeriod);
-  const current=String(window.physicsCurrentPeriod||'1').replace(/^Periodo\\s*/i,'').trim();
-  const acts=(all||[]).map(physicsActivityRecord).filter(a=>String(a.periodo)===period);
+  const current=String(window.physicsCurrentPeriod||'1').replace(/^Periodo\s*/i,'').trim();
+  const normalized=(all||[]).map(physicsActivityRecord);
+  const acts=normalized.filter(a=>String(a.periodo)===period);
   const total=acts.filter(a=>a.activa).reduce((s,a)=>s+Number(a.porcentaje||0),0);
   const disponible=Math.max(0,100-total);
-  let html='<div class="teacher-note"><b>Periodo '+escapeHtml(period)+'</b> · Total activo: '+Math.round(total*100)/100+'% · Disponible: '+Math.round(disponible*100)/100+'%'+(period===current?' · 🟢 ACTUAL':'')+'</div>';
-  html+='<div style="overflow:auto;margin-top:10px"><table class="table"><thead><tr><th>ID</th><th>Actividad</th><th>%</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>';
-  if(!acts.length)html+='<tr><td colspan="5"><span class="muted">No hay actividades registradas en este periodo.</span></td></tr>';
-  acts.forEach(a=>{
-    html+='<tr><td>'+escapeHtml(a.idActividad)+'</td><td><b>'+escapeHtml(a.actividad)+'</b></td><td>'+Number(a.porcentaje)+'%</td><td>'+(a.activa?'🟢 Activa':'⚪ Inactiva')+'</td><td style="white-space:nowrap"><button class="secondary" onclick="editPhysicsActivity(\\''+escapeHtml(a.idActividad)+'\\',\\''+escapeHtml(a.actividad).replace(/'/g,"&#39;")+'\\','+Number(a.porcentaje)+','+Number(a.periodo||1)+')">✏️ Editar</button> <button class="secondary" onclick="togglePhysicsActivity(\\''+escapeHtml(a.idActividad)+'\\','+(!a.activa)+')">'+(a.activa?'Desactivar':'Activar')+'</button></td></tr>';
-  });
+
+  let html='<div class="teacher-note"><b>Periodo '+escapeHtml(period)+'</b> · Total activo: '+
+    Math.round(total*100)/100+'% · Disponible: '+Math.round(disponible*100)/100+'%'+
+    (period===current?' · 🟢 ACTUAL':'')+' </div>';
+
+
+  html+='<div style="overflow:auto;margin-top:10px"><table class="table"><thead><tr>'+
+    '<th>ID</th><th>Actividad</th><th>%</th><th>Estado</th><th>Acciones</th>'+
+    '</tr></thead><tbody>';
+
+  if(!acts.length){
+    html+='<tr><td colspan="5"><span class="muted">No hay actividades registradas en este periodo. Puedes agregar la primera abajo.</span></td></tr>';
+  }else{
+    acts.forEach(a=>{
+      html+='<tr>'+
+        '<td>'+escapeHtml(a.idActividad)+'</td>'+
+        '<td><b>'+escapeHtml(a.actividad)+'</b></td>'+
+        '<td>'+Number(a.porcentaje)+'%</td>'+
+        '<td>'+(a.activa?'🟢 Activa':'⚪ Inactiva')+'</td>'+
+        '<td style="white-space:nowrap">'+
+          '<button class="secondary" onclick="editPhysicsActivity(\''+
+            escapeHtml(a.idActividad)+'\',\''+
+            escapeHtml(a.actividad).replace(/'/g,"&#39;")+'\','+
+            Number(a.porcentaje)+','+Number(a.periodo||1)+')">✏️ Editar</button> '+
+          '<button class="secondary" onclick="togglePhysicsActivity(\''+
+            escapeHtml(a.idActividad)+'\','+(!a.activa)+')">'+
+            (a.activa?'Desactivar':'Activar')+
+          '</button>'+
+        '</td>'+
+      '</tr>';
+    });
+  }
+
   html+='</tbody></table></div>';
-  html+='<div class="box" style="margin-top:12px"><h4 style="margin:0 0 8px">➕ Agregar actividad</h4><div style="display:grid;grid-template-columns:minmax(220px,1fr) 120px auto;gap:8px;align-items:end"><div><label>Actividad</label><input id="physicsNewActivity" placeholder="Nombre de la actividad"></div><div><label>Porcentaje</label><input id="physicsNewPct" type="number" min="0.1" max="100" step="0.1" placeholder="%"></div><button class="primary" onclick="addPhysicsActivity()">Agregar</button></div><div class="muted" style="margin-top:8px">No se puede superar el 100%.</div></div>';
+
+  html+='<div class="box" style="margin-top:12px">'+
+    '<h4 style="margin:0 0 8px">➕ Agregar actividad al Periodo '+escapeHtml(period)+'</h4>'+
+    '<div style="display:grid;grid-template-columns:minmax(220px,1fr) 120px auto;gap:8px;align-items:end">'+
+      '<div><label>Actividad</label><input id="physicsNewActivity" placeholder="Nombre de la actividad"></div>'+
+      '<div><label>Porcentaje</label><input id="physicsNewPct" type="number" min="0.1" max="100" step="0.1" placeholder="%"></div>'+
+      '<button class="primary" onclick="addPhysicsActivity()">Agregar</button>'+
+    '</div>'+
+    '<div class="muted" style="margin-top:8px">No se puede superar el 100% del periodo.</div>'+
+  '</div>';
+
   body.innerHTML=html;
+}
+
+function setPhysicsCurrentPeriod(periodo){
+  if(!confirm('¿Cambiar el periodo actual de Física al Periodo '+periodo+'? Los alumnos verán las actividades activas de ese periodo.'))return;
+  activityAdminPhysics('setCurrentPeriod',{periodo:periodo});
 }
 
 function addPhysicsActivity(){
   const nombre=document.getElementById('physicsNewActivity').value.trim();
   const pct=document.getElementById('physicsNewPct').value.trim();
-  if(!nombre||!pct){alert('Escribe el nombre y el porcentaje.');return;}
+  if(!nombre||!pct){
+    alert('Escribe el nombre y el porcentaje.');
+    return;
+  }
   const n=Number(String(pct).replace(',','.'));
-  if(isNaN(n)||n<=0||n>100){alert('El porcentaje debe ser mayor que 0 y no mayor que 100.');return;}
+  if(isNaN(n)||n<=0||n>100){
+    alert('El porcentaje debe ser un número mayor que 0 y no mayor que 100.');
+    return;
+  }
   activityAdminPhysics('add',{actividad:nombre,porcentaje:pct,periodo:physicsActivityPeriod});
 }
 
