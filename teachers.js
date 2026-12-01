@@ -544,7 +544,7 @@ function updateGeneralTotal_(lista){
 let generalActivityPeriod='1';
 function openGeneralActivityManager(){
   const box=$('generalActivityManager');if(!box)return;
-  box.outerHTML='<div id="generalActivityManager" class="box" style="margin:12px 0"><div class="eyebrow">ADMINISTRAR ACTIVIDADES · '+escapeHtml(generalTeacherSubject.toUpperCase())+'</div><h3 style="margin:4px 0 10px">Actividades y porcentajes</h3><div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap"><div><label>Periodo</label><select id="generalAdminPeriod" onchange="generalActivityPeriod=this.value;loadGeneralActivityManager()"><option value="1">Periodo 1</option><option value="2">Periodo 2</option><option value="3">Periodo 3</option></select></div><button class="secondary" onclick="closeGeneralActivityManager()">Cerrar administración</button></div><div id="generalAdminBody" style="margin-top:12px">Cargando...</div></div>';
+  box.outerHTML='<div id="generalActivityManager" class="box" style="margin:12px 0"><div class="eyebrow">ADMINISTRAR ACTIVIDADES · '+escapeHtml(generalTeacherSubject.toUpperCase())+'</div><h3 style="margin:4px 0 10px">Actividades y porcentajes</h3><div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap"><button class="secondary" onclick="closeGeneralActivityManager()">Cerrar administración</button></div><div id="generalAdminBody" style="margin-top:12px">Cargando...</div></div>';
   $('generalAdminPeriod').value=generalActivityPeriod;loadGeneralActivityManager();
 }
 function closeGeneralActivityManager(){
@@ -555,7 +555,7 @@ function loadGeneralActivityManager(){
   const idAsignacion=String(generalTeacherAssignment?.idAsignacion||'').trim();
   if(!idAsignacion){body.innerHTML='<div class="msg">No se pudo identificar la asignación exacta de este grupo. No se cargarán actividades para evitar mezclar grupos.</div>';return;}
   const u=GENERAL_SCHOOL_SCRIPT_URL+'?action=activityAdmin&op=list&pin='+encodeURIComponent(teacherPinSession||TEACHER_PIN)+'&materia='+encodeURIComponent(generalTeacherSubject)+'&idAsignacion='+encodeURIComponent(idAsignacion)+'&grupo='+encodeURIComponent($('tg')?.value||'')+'&_='+Date.now();
-  jsonpBiology(u,function(d){if(!d||!d.ok){body.innerHTML='<div class="msg">'+escapeHtml((d&&d.error)||'No se pudo cargar el catálogo.')+'</div>';return;}window.generalCurrentPeriod=String(d.periodoActual||'1');renderGeneralActivityManager(d.actividades||[]);},function(){body.innerHTML='<div class="msg">No se pudo conectar con Google Sheets.</div>';});
+  jsonpBiology(u,function(d){if(!d||!d.ok){body.innerHTML='<div class="msg">'+escapeHtml((d&&d.error)||'No se pudo cargar el catálogo.')+'</div>';return;}window.generalCurrentPeriod=String(d.periodoActual||'1');generalActivityPeriod=window.generalCurrentPeriod;renderGeneralActivityManager(d.actividades||[]);},function(){body.innerHTML='<div class="msg">No se pudo conectar con Google Sheets.</div>';});
 }
 function renderGeneralActivityManager(all){
   const body=$('generalAdminBody');if(!body)return;
@@ -578,7 +578,6 @@ function renderGeneralActivityManager(all){
   const total=acts.filter(a=>a.activa===true||['si','sí','true','1'].includes(String(a.activa??a.Activa??'').trim().toLowerCase())).reduce((s,a)=>s+Number(a.porcentaje??a.Porcentaje??a['Valor_%']??0),0);
   const disponible=Math.max(0,100-total);
   let html='<div class="teacher-note"><b>Periodo '+escapeHtml(period)+'</b> · Total activo: '+Math.round(total*100)/100+'% · Disponible: '+Math.round(disponible*100)/100+'%'+(String(period)===current?' · 🟢 ACTUAL':'')+'</div>';
-  if(String(period)!==current)html+='<div style="margin-top:8px"><button class="secondary" onclick="setGeneralCurrentPeriod(&quot;'+period+'&quot;)">Usar Periodo '+period+' como actual</button></div>';
   html+='<div style="overflow:auto;margin-top:10px"><table class="table"><thead><tr><th>ID</th><th>Actividad</th><th>%</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>';
   if(!acts.length)html+='<tr><td colspan="5"><span class="muted">No hay actividades registradas en este periodo.</span></td></tr>';
   acts.forEach(a=>{const id=a.idActividad??a.ID_Actividad??'',name=a.actividad??a.Actividad??'',pct=Number(a.porcentaje??a.Porcentaje??a['Valor_%']??0),active=a.activa===true||['si','sí','true','1'].includes(String(a.activa??a.Activa??'').trim().toLowerCase());html+='<tr><td>'+escapeHtml(id)+'</td><td><b>'+escapeHtml(name)+'</b></td><td>'+pct+'%</td><td><span class="activity-status '+(active?'activity-status-active':'activity-status-inactive')+'">'+(active?'🟢 Activa':'🔴 Inactiva')+'</span></td><td style="white-space:nowrap"><button class="secondary" onclick="editGeneralActivity(&quot;'+escapeHtml(id)+'&quot;,&quot;'+escapeHtml(name)+'&quot;,'+pct+')">✏️ Editar</button> <button class="activity-toggle-btn '+(active?'activity-toggle-active':'activity-toggle-inactive')+'" onclick="toggleGeneralActivity(&quot;'+escapeHtml(id)+'&quot;,'+(!active)+')">'+(active?'Desactivar':'Activar')+'</button></td></tr>';});
@@ -718,7 +717,7 @@ function openBiologyActivityManager(){
     '<div class="eyebrow">ADMINISTRAR ACTIVIDADES · BIOLOGÍA</div>'+
     '<h3 style="margin:4px 0 10px">Actividades y porcentajes</h3>'+
     '<div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">'+
-      '<div><label>Periodo</label><select id="bioAdminPeriod" onchange="biologyActivityPeriod=this.value;loadBiologyActivityManager()"><option value="1">Periodo 1</option><option value="2">Periodo 2</option><option value="3">Periodo 3</option></select></div>'+
+      ''
       '<button class="secondary" onclick="closeBiologyActivityManager()">Cerrar administración</button>'+
     '</div>'+
     '<div id="bioAdminBody" style="margin-top:12px">Cargando...</div>'+
@@ -740,6 +739,7 @@ function loadBiologyActivityManager(){
   jsonpBiology(u,function(d){
     if(!d||!d.ok){body.innerHTML='<div class="msg">'+escapeHtml((d&&d.error)||'No se pudo cargar el catálogo.')+'</div>';return;}
     window.biologyCurrentPeriod=String(d.periodoActual||'1');
+    biologyActivityPeriod=window.biologyCurrentPeriod;
     renderBiologyActivityManager(d.actividades||[]);
   },function(){body.innerHTML='<div class="msg">No se pudo conectar con Google Sheets.</div>';});
 }
