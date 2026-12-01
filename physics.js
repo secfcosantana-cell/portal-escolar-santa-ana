@@ -658,9 +658,18 @@ async function resetPhysicsGrades(){
       '&_='+Date.now();
     const fresh=await new Promise((resolve,reject)=>jsonpPhysics(u,d=>d&&d.ok?resolve(d):reject(new Error((d&&d.error)||'No se pudo verificar el reinicio.')),()=>reject(new Error('No se pudo verificar la hoja.'))));
     const found=(fresh.asignaciones||[]).find(a=>String(a.idAsignacion||'')===physicsAssignmentId(asignacion));
-    if(found)window.physicsCurrentAssignment=found;
+    if(!found)throw new Error('No se pudo localizar Física 2.º A al verificar el borrado.');
+    const remaining=(found.evaluaciones||[]).filter(ev=>
+      String(ev.ID_Asignación||ev.ID_Asignacion||'').trim()===physicsAssignmentId(asignacion) &&
+      String(ev.Calificación??ev.Calificacion??'').trim()!==''
+    );
+    window.physicsCurrentAssignment=found;
+    window.physicsTeacherData=fresh;
     renderPhysicsTeacher();
-    alert('Las calificaciones de Física · 2.º A se reiniciaron correctamente.');
+    if(remaining.length){
+      throw new Error('Google Sheets todavía devuelve '+remaining.length+' calificaciones. El backend no terminó de borrarlas; no se marcará el reinicio como exitoso.');
+    }
+    alert('Verificado: Física · 2.º A ya no tiene calificaciones capturadas.');
   }catch(err){
     alert('El reinicio se detuvo: '+(err.message||err)+'. Actualiza la tabla para revisar qué calificaciones se borraron.');
     renderPhysicsTeacher();
