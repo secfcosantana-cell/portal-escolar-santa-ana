@@ -265,14 +265,18 @@ function loadPhysicsTeacherActivities(done){
     '?action=activityAdmin&op=list&pin='+encodeURIComponent(physicsTeacherPinSession||'2468')+
     '&materia='+encodeURIComponent('Física')+
     '&_='+Date.now();
-
   jsonpPhysics(u,function(d){
     if(d&&d.ok){
       window.physicsCurrentPeriod=String(d.periodoActual||d.PeriodoActual||'1').replace(/^Periodo\\s*/i,'').trim()||'1';
-    physicsActivityPeriod=window.physicsCurrentPeriod;
-    renderPhysicsActivityManager(d.actividades||[]);
+      physicsActivityPeriod=window.physicsCurrentPeriod;
+      window.physicsActivityCatalog=(d.actividades||[]).map(physicsActivityRecord);
+    }else{
+      window.physicsActivityCatalog=[];
+    }
+    finish();
   },function(){
-    body.innerHTML='<div class="msg">No se pudo conectar con Google Sheets.</div>';
+    window.physicsActivityCatalog=[];
+    finish();
   });
 }
 
@@ -280,104 +284,83 @@ function physicsActivityRecord(a){
   const rawActiva=a.activa ?? a.Activa ?? a.ACTIVO ?? a.Activo;
   const activa=rawActiva===true || ['si','sí','true','1','activa','activo'].includes(String(rawActiva??'').trim().toLowerCase());
   const rawPeriodo=a.periodo ?? a.Periodo ?? a.PERIODO ?? a.period;
-  let periodo=String(rawPeriodo??'1').trim().replace(/^periodo\s*/i,'');
+  let periodo=String(rawPeriodo??'1').trim().replace(/^periodo\\s*/i,'');
   if(!periodo)periodo='1';
   const rawPct=a.porcentaje ?? a.Porcentaje ?? a['Valor_%'] ?? a['Valor %'] ?? a.Valor ?? 0;
   const pct=Number(String(rawPct??0).replace(',','.'));
-  const idActividad =
-    String(
-      a.idActividad ??
-      a.ID_Actividad ??
-      a['ID_Actividad'] ??
-      a.ID ??
-      ''
-    ).trim();
+  const idActividad=String(a.idActividad??a.ID_Actividad??a['ID_Actividad']??a.ID??'').trim();
+  return {idActividad:idActividad,ID_Actividad:idActividad,actividad:String(a.actividad??a.Actividad??a.Nombre??a.nombre??'').trim(),porcentaje:isNaN(pct)?0:pct,periodo:periodo,activa:activa};
+}
 
-  return {
-    idActividad:idActividad,
-    ID_Actividad:idActividad,
-    actividad:String(a.actividad ?? a.Actividad ?? a.Nombre ?? a.nombre ?? '').trim(),
-    porcentaje:isNaN(pct)?0:pct,
-    periodo:periodo,
-    activa:activa
-  };
+function physicsAdminShell(){
+  return '<div id="physicsActivityManager" class="box" style="margin:12px 0">'+
+    '<div class="eyebrow">ADMINISTRAR ACTIVIDADES · FÍSICA</div>'+
+    '<h3 style="margin:4px 0 10px">Actividades y porcentajes</h3>'+
+    '<div style="display:flex;gap:10px;align-items:end;flex-wrap:wrap">'+
+      '<button class="secondary" onclick="closePhysicsActivityManager()">Cerrar administración</button>'+
+    '</div>'+
+    '<div id="physicsAdminBody" style="margin-top:12px">Cargando...</div>'+
+  '</div>';
+}
+
+function openPhysicsActivityManager(){
+  const box=document.getElementById('physicsActivityManager');
+  if(!box)return;
+  box.outerHTML=physicsAdminShell();
+  loadPhysicsActivityManager();
+}
+
+function closePhysicsActivityManager(){
+  const m=document.getElementById('physicsActivityManager');
+  if(m)m.outerHTML='<div id="physicsActivityManager" class="teacher-note" style="margin:12px 0;display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span><b>Administración de actividades</b><br><span class="muted">Agrega, edita o activa/desactiva actividades sin entrar a Google Sheets.</span></span><button class="secondary" onclick="openPhysicsActivityManager()">⚙️ Administrar actividades</button></div>';
+}
+
+function loadPhysicsActivityManager(){
+  const body=document.getElementById('physicsAdminBody');
+  if(!body)return;
+  body.innerHTML='<div class="muted">Cargando actividades...</div>';
+  const u=PHYSICS_STUDENT_SCRIPT_URL+
+    '?action=activityAdmin&op=list&pin='+encodeURIComponent(physicsTeacherPinSession||'2468')+
+    '&materia='+encodeURIComponent('Física')+
+    '&_='+Date.now();
+  jsonpPhysics(u,function(d){
+    if(!d||!d.ok){
+      body.innerHTML='<div class="msg">'+escapeHtml((d&&d.error)||'No se pudo cargar el catálogo.')+'</div>';
+      return;
+    }
+    window.physicsCurrentPeriod=String(d.periodoActual||d.PeriodoActual||'1').replace(/^Periodo\\s*/i,'').trim()||'1';
+    physicsActivityPeriod=window.physicsCurrentPeriod;
+    renderPhysicsActivityManager(d.actividades||[]);
+  },function(){
+    body.innerHTML='<div class="msg">No se pudo conectar con Google Sheets.</div>';
+  });
 }
 
 function renderPhysicsActivityManager(all){
   const body=document.getElementById('physicsAdminBody');
   if(!body)return;
-
   const period=String(physicsActivityPeriod);
-  const current=String(window.physicsCurrentPeriod||'1').replace(/^Periodo\s*/i,'').trim();
-  const normalized=(all||[]).map(physicsActivityRecord);
-  const acts=normalized.filter(a=>String(a.periodo)===period);
+  const current=String(window.physicsCurrentPeriod||'1').replace(/^Periodo\\s*/i,'').trim();
+  const acts=(all||[]).map(physicsActivityRecord).filter(a=>String(a.periodo)===period);
   const total=acts.filter(a=>a.activa).reduce((s,a)=>s+Number(a.porcentaje||0),0);
   const disponible=Math.max(0,100-total);
-
-  let html='<div class="teacher-note"><b>Periodo '+escapeHtml(period)+'</b> · Total activo: '+
-    Math.round(total*100)/100+'% · Disponible: '+Math.round(disponible*100)/100+'%'+
-    (period===current?' · 🟢 ACTUAL':'')+' </div>';
-
-
-  html+='<div style="overflow:auto;margin-top:10px"><table class="table"><thead><tr>'+
-    '<th>ID</th><th>Actividad</th><th>%</th><th>Estado</th><th>Acciones</th>'+
-    '</tr></thead><tbody>';
-
-  if(!acts.length){
-    html+='<tr><td colspan="5"><span class="muted">No hay actividades registradas en este periodo. Puedes agregar la primera abajo.</span></td></tr>';
-  }else{
-    acts.forEach(a=>{
-      html+='<tr>'+
-        '<td>'+escapeHtml(a.idActividad)+'</td>'+
-        '<td><b>'+escapeHtml(a.actividad)+'</b></td>'+
-        '<td>'+Number(a.porcentaje)+'%</td>'+
-        '<td>'+(a.activa?'🟢 Activa':'⚪ Inactiva')+'</td>'+
-        '<td style="white-space:nowrap">'+
-          '<button class="secondary" onclick="editPhysicsActivity(\''+
-            escapeHtml(a.idActividad)+'\',\''+
-            escapeHtml(a.actividad).replace(/'/g,"&#39;")+'\','+
-            Number(a.porcentaje)+','+Number(a.periodo||1)+')">✏️ Editar</button> '+
-          '<button class="secondary" onclick="togglePhysicsActivity(\''+
-            escapeHtml(a.idActividad)+'\','+(!a.activa)+')">'+
-            (a.activa?'Desactivar':'Activar')+
-          '</button>'+
-        '</td>'+
-      '</tr>';
-    });
-  }
-
+  let html='<div class="teacher-note"><b>Periodo '+escapeHtml(period)+'</b> · Total activo: '+Math.round(total*100)/100+'% · Disponible: '+Math.round(disponible*100)/100+'%'+(period===current?' · 🟢 ACTUAL':'')+'</div>';
+  html+='<div style="overflow:auto;margin-top:10px"><table class="table"><thead><tr><th>ID</th><th>Actividad</th><th>%</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>';
+  if(!acts.length)html+='<tr><td colspan="5"><span class="muted">No hay actividades registradas en este periodo.</span></td></tr>';
+  acts.forEach(a=>{
+    html+='<tr><td>'+escapeHtml(a.idActividad)+'</td><td><b>'+escapeHtml(a.actividad)+'</b></td><td>'+Number(a.porcentaje)+'%</td><td>'+(a.activa?'🟢 Activa':'⚪ Inactiva')+'</td><td style="white-space:nowrap"><button class="secondary" onclick="editPhysicsActivity(\\''+escapeHtml(a.idActividad)+'\\',\\''+escapeHtml(a.actividad).replace(/'/g,"&#39;")+'\\','+Number(a.porcentaje)+','+Number(a.periodo||1)+')">✏️ Editar</button> <button class="secondary" onclick="togglePhysicsActivity(\\''+escapeHtml(a.idActividad)+'\\','+(!a.activa)+')">'+(a.activa?'Desactivar':'Activar')+'</button></td></tr>';
+  });
   html+='</tbody></table></div>';
-
-  html+='<div class="box" style="margin-top:12px">'+
-    '<h4 style="margin:0 0 8px">➕ Agregar actividad al Periodo '+escapeHtml(period)+'</h4>'+
-    '<div style="display:grid;grid-template-columns:minmax(220px,1fr) 120px auto;gap:8px;align-items:end">'+
-      '<div><label>Actividad</label><input id="physicsNewActivity" placeholder="Nombre de la actividad"></div>'+
-      '<div><label>Porcentaje</label><input id="physicsNewPct" type="number" min="0.1" max="100" step="0.1" placeholder="%"></div>'+
-      '<button class="primary" onclick="addPhysicsActivity()">Agregar</button>'+
-    '</div>'+
-    '<div class="muted" style="margin-top:8px">No se puede superar el 100% del periodo.</div>'+
-  '</div>';
-
+  html+='<div class="box" style="margin-top:12px"><h4 style="margin:0 0 8px">➕ Agregar actividad</h4><div style="display:grid;grid-template-columns:minmax(220px,1fr) 120px auto;gap:8px;align-items:end"><div><label>Actividad</label><input id="physicsNewActivity" placeholder="Nombre de la actividad"></div><div><label>Porcentaje</label><input id="physicsNewPct" type="number" min="0.1" max="100" step="0.1" placeholder="%"></div><button class="primary" onclick="addPhysicsActivity()">Agregar</button></div><div class="muted" style="margin-top:8px">No se puede superar el 100%.</div></div>';
   body.innerHTML=html;
-}
-
-function setPhysicsCurrentPeriod(periodo){
-  if(!confirm('¿Cambiar el periodo actual de Física al Periodo '+periodo+'? Los alumnos verán las actividades activas de ese periodo.'))return;
-  activityAdminPhysics('setCurrentPeriod',{periodo:periodo});
 }
 
 function addPhysicsActivity(){
   const nombre=document.getElementById('physicsNewActivity').value.trim();
   const pct=document.getElementById('physicsNewPct').value.trim();
-  if(!nombre||!pct){
-    alert('Escribe el nombre y el porcentaje.');
-    return;
-  }
+  if(!nombre||!pct){alert('Escribe el nombre y el porcentaje.');return;}
   const n=Number(String(pct).replace(',','.'));
-  if(isNaN(n)||n<=0||n>100){
-    alert('El porcentaje debe ser un número mayor que 0 y no mayor que 100.');
-    return;
-  }
+  if(isNaN(n)||n<=0||n>100){alert('El porcentaje debe ser mayor que 0 y no mayor que 100.');return;}
   activityAdminPhysics('add',{actividad:nombre,porcentaje:pct,periodo:physicsActivityPeriod});
 }
 
