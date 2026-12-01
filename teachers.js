@@ -264,8 +264,46 @@ function cleanupTeacherPanelActions(){
 function teacherPanelActionBar(materia,grupo){
   return '<div class="teacher-panel-actions" id="teacherPanelActions">'+
     '<button class="back" onclick="teacherBackToGroups()">← Regresar a mis grupos</button>'+
+    '<button class="secondary" onclick="resetCurrentTeacherGrades()">🗑️ Reiniciar calificaciones de este grupo</button>'+
     '<button class="primary teacher-download-btn" onclick="descargarTablaCalificacionesExcel(&quot;'+escapeHtml(materia||'')+'&quot;,&quot;'+escapeHtml(grupo||'')+'&quot;)">📥 Descargar Excel</button>'+'<button class="secondary teacher-download-btn" onclick="descargarTablaCalificacionesPDF(&quot;'+escapeHtml(materia||'')+'&quot;,&quot;'+escapeHtml(grupo||'')+'&quot;)">📄 Descargar PDF</button>'+
   '</div>';
+}
+
+async function resetCurrentTeacherGrades(){
+  const isGeneral=!!generalTeacherSubject;
+  const selector=isGeneral?'.general-grade-input':'.biology-grade-input';
+  const inputs=Array.from(document.querySelectorAll(selector));
+  const materia=isGeneral?generalTeacherSubject:'Biología';
+  const grupo=document.getElementById('tg')?.value||'';
+  if(!inputs.length){alert('No hay calificaciones para reiniciar en este grupo.');return;}
+  if(!confirm('¿Deseas borrar TODAS las calificaciones de '+materia+' · '+grupo+'? Esta acción no se puede deshacer. Se conservarán alumnos, actividades y porcentajes.'))return;
+  const pin=teacherPinSession||TEACHER_PIN;
+  const urlBase=isGeneral?GENERAL_SCHOOL_SCRIPT_URL:BIOLOGY_SCRIPT_URL;
+  const pending=inputs.filter(input=>String(input.value||'').trim()!=='');
+  if(!pending.length){alert('Este grupo ya no tiene calificaciones capturadas.');return;}
+  const btn=document.querySelector('#teacherPanelActions button[onclick="resetCurrentTeacherGrades()"]');
+  if(btn){btn.disabled=true;btn.textContent='Borrando...';}
+  try{
+    for(const input of pending){
+      const u=urlBase+'?action=save&pin='+encodeURIComponent(pin)+
+        '&idAsignacion='+encodeURIComponent(input.dataset.asignacion||'')+
+        '&lista='+encodeURIComponent(input.dataset.lista||'')+
+        '&idActividad='+encodeURIComponent(input.dataset.actividad||'')+
+        '&calificacion=&_='+Date.now();
+      await new Promise((resolve,reject)=>jsonpBiology(u,d=>d&&d.ok?resolve(d):reject(new Error((d&&d.error)||'El servidor no confirmó un borrado.')),()=>reject(new Error('No se pudo conectar con Google Sheets.'))));
+      input.value='';
+    }
+    const refreshUrl=urlBase+'?action=all&pin='+encodeURIComponent(pin)+
+      '&materia='+encodeURIComponent(materia)+'&_='+Date.now();
+    await new Promise((resolve,reject)=>jsonpBiology(refreshUrl,d=>d&&d.ok?resolve(d):reject(new Error('No se pudo verificar el reinicio.')),()=>reject(new Error('No se pudo verificar la hoja.'))))
+      .then(fresh=>{if(isGeneral){generalTeacherData=fresh;renderGeneralTeacherTable();}else{window.teacherData=fresh;teacherTable();}});
+    alert('Las calificaciones de '+materia+' · '+grupo+' se reiniciaron correctamente.');
+  }catch(err){
+    alert('El reinicio se detuvo: '+(err.message||err)+'. Actualiza la tabla para revisar qué calificaciones se borraron.');
+    if(isGeneral)renderGeneralTeacherTable();else teacherTable();
+  }finally{
+    if(btn){btn.disabled=false;btn.textContent='🗑️ Reiniciar calificaciones de este grupo';}
+  }
 }
 
 function openFranciscoGroup(group){
